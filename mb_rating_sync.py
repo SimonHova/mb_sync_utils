@@ -138,6 +138,33 @@ def normalize_song_rating( _rating ):
     except (ValueError, TypeError):
         return _rating
 
+def get_ampache_songs_recursively(amp_conn, rules, object_type, limit, offset):
+    """
+    Recursively fetches songs from Ampache, splitting the request if it fails,
+    to isolate problematic records.
+    """
+    amp_results = amp_conn.advanced_search(rules, object_type=object_type, limit=limit, offset=offset)
+    
+    if amp_results is False:
+        if limit > 1:
+            logger.debug(f"Advanced search failed for offset {offset} with limit {limit}. Splitting.")
+            mid_point = limit // 2
+            
+            results1 = get_ampache_songs_recursively(amp_conn, rules, object_type, mid_point, offset)
+            results2 = get_ampache_songs_recursively(amp_conn, rules, object_type, limit - mid_point, offset + mid_point)
+
+            all_results = []
+            if results1:
+                all_results.extend(results1)
+            if results2:
+                all_results.extend(results2)
+            return all_results
+        else:
+            logger.error(f"Failed to get song at offset {offset}. This record may be corrupt in Ampache.")
+            return [] # Return empty list for the failed record
+    
+    return amp_results if amp_results is not None else []
+
 def normalize_ampache_song_ratings(amp_conn):
     """
     Normalizes all song ratings across the entire Ampache database in one shot:
@@ -398,6 +425,8 @@ if args.sync_from == 'MusicBrainz' or args.sync_to == 'MusicBrainz':
 
 if args.sync_from == 'Ampache' or args.sync_to == 'Ampache':
     ampacheConnection = _get_amp()
+    if args.sync_from == 'Ampache':
+        normalize_ampache_song_ratings(ampacheConnection)
 
 if args.sync_from == 'Kodi' or args.sync_to == 'Kodi':
     kodiConnection = _get_kodiConnection()
@@ -550,33 +579,6 @@ _rating = ""
 _chunk = 0
 
 if args.sync_from == 'Ampache':
-    def get_ampache_songs_recursively(rules, object_type, limit, offset):
-        """
-        Recursively fetches songs from Ampache, splitting the request if it fails,
-        to isolate problematic records.
-        """
-        amp_results = ampacheConnection.advanced_search(rules, object_type=object_type, limit=limit, offset=offset)
-        
-        if amp_results is False:
-            if limit > 1:
-                logger.debug(f"Advanced search failed for offset {offset} with limit {limit}. Splitting.")
-                mid_point = limit // 2
-                
-                results1 = get_ampache_songs_recursively(rules, object_type, mid_point, offset)
-                results2 = get_ampache_songs_recursively(rules, object_type, limit - mid_point, offset + mid_point)
-
-                all_results = []
-                if results1:
-                    all_results.extend(results1)
-                if results2:
-                    all_results.extend(results2)
-                return all_results
-            else:
-                logger.error(f"Failed to get song at offset {offset}. This record may be corrupt in Ampache.")
-                return [] # Return empty list for the failed record
-        
-        return amp_results if amp_results is not None else []
-
     all_amp_results = []
     while(True):
         logger.debug(f"Fetching songs with limit {_limit} and offset {_offset * _limit}")
@@ -584,7 +586,7 @@ if args.sync_from == 'Ampache':
         
         if amp_results is False:
             logger.warning(f"Batch fetch failed for offset {_offset * _limit} with limit {_limit}. Splitting to find bad records.")
-            amp_results = get_ampache_songs_recursively(rules, 'song', _limit, _offset * _limit)
+            amp_results = get_ampache_songs_recursively(ampacheConnection, rules, 'song', _limit, _offset * _limit)
 
         if amp_results is None:
             # This can mean an error or just no results. The recursive function handles 'False' for error.
