@@ -13,6 +13,102 @@ import mariadb
 from bs4 import BeautifulSoup
 from requests import get as r_get, exceptions as r_exceptions
 
+def sync_mb_collection(sync_from, sync_to, collection_id, amp_conn, mb_client):
+    """
+    Synchronizes album collections between Ampache and MusicBrainz.
+    If sync_from == 'Ampache' and sync_to == 'MusicBrainz':
+        Fetches all albums with MBIDs from Ampache and adds them to the MusicBrainz collection.
+    If sync_from == 'MusicBrainz' and sync_to == 'Ampache':
+        Fetches releases in the MusicBrainz collection and verifies they exist in Ampache,
+        removing missing releases from the collection.
+    """
+    if not collection_id:
+        logger.info("No MusicBrainz collection ID specified. Skipping collection sync.")
+        return
+
+    logger.info(f"Starting collection synchronization (Direction: {sync_from} -> {sync_to}, Collection: {collection_id})...")
+
+    if sync_from == 'Ampache' and sync_to == 'MusicBrainz':
+        offset = 0
+        limit = 100
+        total_added = 0
+
+        while True:
+            amp_results = amp_conn.albums(offset=offset * limit, limit=limit)
+            if not amp_results or len(amp_results) <= 1:
+                break
+
+            amp_albums = []
+            for album in amp_results:
+                if album.tag == 'album':
+                    mbid_elem = album.find('mbid')
+                    if mbid_elem is not None and mbid_elem.text:
+                        amp_albums.append(mbid_elem.text)
+
+            if amp_albums:
+                for chunk in [amp_albums[i:i + 200] for i in range(0, len(amp_albums), 200)]:
+                    try:
+                        mb_client.add_releases_to_collection(collection_id, releases=chunk)
+                        total_added += len(chunk)
+                        logger.info(f"Added {len(chunk)} release(s) to MusicBrainz collection (total: {total_added}).")
+                    except Exception as e:
+                        logger.error(f"Error adding releases to MusicBrainz collection: {e}")
+
+            if len(amp_results) < limit:
+                break
+            offset += 1
+
+        logger.info(f"Collection sync from Ampache to MusicBrainz complete. Processed {total_added} releases.")
+
+    elif sync_from == 'MusicBrainz' and sync_to == 'Ampache':
+        offset = 0
+        limit = 100
+        progress = 0
+        total_removed = 0
+
+        while True:
+            try:
+                res = mb_client.get_releases_in_collection(collection=collection_id, limit=limit, offset=offset * limit)
+                collection_data = res.get('collection', {})
+                mb_results = collection_data.get('release-list', [])
+                total_in_collection = collection_data.get('release-count', 0)
+            except Exception as e:
+                logger.error(f"Error retrieving MusicBrainz collection releases: {e}")
+                break
+
+            logger.info(f"Fetched {len(mb_results)} album(s) from MusicBrainz collection.")
+            if len(mb_results) == 0 and progress >= total_in_collection:
+                break
+
+            batch_count = len(mb_results)
+            progress += batch_count
+
+            for mb_album in mb_results:
+                album_id = mb_album.get('id')
+                if not album_id:
+                    continue
+                match = amp_conn.advanced_search([['mbid_album', 4, album_id]])
+                if not match or len(match) == 0:
+                    logger.info(f"Release {album_id} not found in Ampache. Removing from MusicBrainz collection.")
+                    try:
+                        mb_client.remove_releases_from_collection(collection=collection_id, releases=[album_id])
+                        total_removed += 1
+                    except Exception as e:
+                        logger.error(f"Error removing release {album_id} from collection: {e}")
+                else:
+                    logger.debug(f"Release {album_id} confirmed in Ampache.")
+
+            if batch_count <= 10:
+                limit = 100
+            offset += 1
+
+            if progress >= total_in_collection or batch_count == 0:
+                break
+
+        logger.info(f"Collection sync from MusicBrainz to Ampache complete. Removed {total_removed} missing releases.")
+    else:
+        logger.info(f"Collection synchronization not applicable for direction {sync_from} -> {sync_to}.")
+
 def ampRating_to_mbRating( _rating ):
     return int(_rating) * 20
 
@@ -246,6 +342,8 @@ parser.add_argument('--sync_to',choices=['Ampache','MusicBrainz','Kodi'], defaul
 
 parser.add_argument('--MB_ID', type=str, help='The ID used for MusicBrainz')
 parser.add_argument('--MB_PW', type=str, help='The PW used for MusicBrainz')
+parser.add_argument('--MB_collection', type=str, help='The MBID for your MusicBrainz album collection', default=None)
+parser.add_argument('--skip_collection', action="store_true", default=False, help='Skip MusicBrainz collection synchronization.')
 
 parser.add_argument('--Amp_URL', type=str, help='The URL used for your local Ampache server')
 parser.add_argument('--Amp_API', type=str, help='The API used for your local Ampache server')
@@ -269,6 +367,8 @@ if not args.MB_ID:
     args.MB_ID = config['MusicBrainz']['username']
 if not args.MB_PW:
     args.MB_PW = config['MusicBrainz']['password']
+if not args.MB_collection:
+    args.MB_collection = config.get('MusicBrainz', 'collection', fallback=None)
 
 if not args.Amp_URL:
     args.Amp_URL = config['Ampache']['URL']
@@ -564,6 +664,11 @@ elif args.sync_to == 'Kodi':
             logger.debug('Setting rating {} for song MBID {}'.format( ampRating_to_KodiRating( rating ),song))
             kodiCursor.execute("""UPDATE album SET iUserrating = (%s) WHERE strReleaseGroupMBID = %s;""",( ampRating_to_KodiRating( rating ),song))
     kodiConnection.commit()
+
+# Collection Sync
+if not args.skip_collection and (args.sync_from == 'Ampache' or args.sync_to == 'Ampache') and (args.sync_from == 'MusicBrainz' or args.sync_to == 'MusicBrainz'):
+    sync_mb_collection(args.sync_from, args.sync_to, args.MB_collection, ampacheConnection, musicbrainzngs)
+
 
 # for song,rating in songs_from.items():
 #     print("Submitting ratings for MBID:" + song)
