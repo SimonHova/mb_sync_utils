@@ -1,6 +1,7 @@
 from configparser import RawConfigParser
 import argparse
 import logging
+import sys
 import time
 
 import musicbrainzngs
@@ -210,6 +211,9 @@ def _get_amp():
     _ampacheConnection = ampache.API()
     passphrase = _ampacheConnection.encrypt_string(args.Amp_API, args.Amp_ID)
     ampache_session = _ampacheConnection.handshake(args.Amp_URL, passphrase)
+    if not ampache_session:
+        logger.critical(f"Failed to authenticate with Ampache at {args.Amp_URL} as user '{args.Amp_ID}'. Check API key and username in configuration.")
+        sys.exit(1)
     
     return _ampacheConnection
 
@@ -312,8 +316,8 @@ _rating=""
 if args.sync_from == 'Ampache':
     amp_results = ampacheConnection.advanced_search(rules, object_type='artist')
 
-    if amp_results is None:
-        logger.error("Failed to get artists from Ampache. 'advanced_search' returned None.")
+    if not amp_results:
+        logger.error("Failed to get artists from Ampache or no matching artists found.")
         amp_results = []
     
     for artist in amp_results:
@@ -336,7 +340,7 @@ if args.sync_to == 'Ampache':
     for artist,rating in artists_from.items():
         if artist != "":  # the first result seems to be null!
             amp_artist = ampacheConnection.advanced_search([['mbid',4,artist]], object_type='artist')
-            if len(amp_artist) == 0: # no matches!
+            if not amp_artist or len(amp_artist) == 0: # no matches or failed!
                 logger.warning('Skipping artist MBID {}; no matches!'.format(artist))
             else:
                 try:
@@ -369,8 +373,8 @@ _rating=""
 if args.sync_from == 'Ampache':
     amp_results = ampacheConnection.advanced_search(rules, object_type='album')
 
-    if amp_results is None:
-        logger.error("Failed to get albums from Ampache. 'advanced_search' returned None.")
+    if not amp_results:
+        logger.error("Failed to get albums from Ampache or no matching albums found.")
         amp_results = []
 
     for album in amp_results[:100]:
@@ -396,7 +400,7 @@ if args.sync_to == 'Ampache':
             for __album in get_releases_by_release_group_id( album ):
                 logger.debug('Looking up release MBID {}'.format( __album ))
                 amp_album = ampacheConnection.advanced_search([['mbid',4,__album]], object_type='album')
-                if len(amp_album) == 0: # no matches!
+                if not amp_album or len(amp_album) == 0: # no matches or failed!
                     logger.debug('Skipping album MBID {}; no matches!'.format(__album))
                 else:
                     if amp_album[2].tag == 'album':
@@ -520,7 +524,7 @@ if args.sync_to == 'Ampache':
     for song,rating in songs_from.items():
         if song != "":  # the first result seems to be null!
             songs_to = ampacheConnection.advanced_search([['mbid',4,song]], object_type='song')
-            if len(songs_to) == 0: # no matches!
+            if not songs_to or len(songs_to) == 0: # no matches or failed!
                 logger.warning('Skipping song MBID {}; no matches!'.format(song))
             else:
                 for song_to in songs_to:

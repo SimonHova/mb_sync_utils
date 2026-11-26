@@ -69,6 +69,9 @@ ampacheConnection = ampache.API()
 # processed details
 passphrase = ampacheConnection.encrypt_string(args.Amp_API, args.Amp_ID)
 Amp_key = ampacheConnection.handshake(args.Amp_URL, passphrase)
+if not Amp_key:
+    logging.critical(f"Failed to authenticate with Ampache at {args.Amp_URL} as user '{args.Amp_ID}'. Check API key and username in configuration.")
+    sys.exit(1)
 
 _offset = args.offset
 _limit = args.limit
