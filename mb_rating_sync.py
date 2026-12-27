@@ -8,6 +8,8 @@ import musicbrainzngs
 
 import ampache
 
+from collection_releases import find_missing_releases
+
 import mariadb
 
 from bs4 import BeautifulSoup
@@ -61,49 +63,20 @@ def sync_mb_collection(sync_from, sync_to, collection_id, amp_conn, mb_client):
         logger.info(f"Collection sync from Ampache to MusicBrainz complete. Processed {total_added} releases.")
 
     elif sync_from == 'MusicBrainz' and sync_to == 'Ampache':
-        offset = 0
-        limit = 100
-        progress = 0
+        try:
+            missing = find_missing_releases(mb_client, amp_conn, collection_id)
+        except Exception as e:
+            logger.error(f"Collection scan failed. No releases removed: {e}")
+            return
+
         total_removed = 0
-
-        while True:
+        for album_id in missing:
+            logger.info(f"Release {album_id} not found in Ampache. Removing from MusicBrainz collection.")
             try:
-                res = mb_client.get_releases_in_collection(collection=collection_id, limit=limit, offset=offset * limit)
-                collection_data = res.get('collection', {})
-                mb_results = collection_data.get('release-list', [])
-                total_in_collection = collection_data.get('release-count', 0)
+                mb_client.remove_releases_from_collection(collection=collection_id, releases=[album_id])
+                total_removed += 1
             except Exception as e:
-                logger.error(f"Error retrieving MusicBrainz collection releases: {e}")
-                break
-
-            logger.info(f"Fetched {len(mb_results)} album(s) from MusicBrainz collection.")
-            if len(mb_results) == 0 and progress >= total_in_collection:
-                break
-
-            batch_count = len(mb_results)
-            progress += batch_count
-
-            for mb_album in mb_results:
-                album_id = mb_album.get('id')
-                if not album_id:
-                    continue
-                match = amp_conn.advanced_search([['mbid_album', 4, album_id]])
-                if not match or len(match) == 0:
-                    logger.info(f"Release {album_id} not found in Ampache. Removing from MusicBrainz collection.")
-                    try:
-                        mb_client.remove_releases_from_collection(collection=collection_id, releases=[album_id])
-                        total_removed += 1
-                    except Exception as e:
-                        logger.error(f"Error removing release {album_id} from collection: {e}")
-                else:
-                    logger.debug(f"Release {album_id} confirmed in Ampache.")
-
-            if batch_count <= 10:
-                limit = 100
-            offset += 1
-
-            if progress >= total_in_collection or batch_count == 0:
-                break
+                logger.error(f"Error removing release {album_id} from collection: {e}")
 
         logger.info(f"Collection sync from MusicBrainz to Ampache complete. Removed {total_removed} missing releases.")
     else:
