@@ -28,6 +28,8 @@ fi
     # Task 3: Update
     /usr/bin/php8.4 /opt/ampache/bin/cli run:updateCatalog --update
 
+    # Task 4: Fix non-album tracks
+    mariadb --defaults-extra-file=/home/xbmc/mb_sync_utils/.my.cnf < /home/xbmc/mb_sync_utils/fix_non_album_tracks.sql
 
     echo "Ampache Catalog Update completed successfully."
 

@@ -9,3 +9,4 @@ __pycache__
 
 # these are from the spotify downloader
 edit_list*.txt
+.my.cnf
