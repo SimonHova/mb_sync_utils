@@ -7,6 +7,8 @@ import sys
 
 import ampache
 
+from collection_releases import find_missing_releases
+
 # Set the default logging level.
 logging.basicConfig(level=logging.INFO)
 
@@ -75,7 +77,6 @@ if not Amp_key:
 
 _offset = args.offset
 _limit = args.limit
-_progress = 0
 
 if args.sync_from == 'Ampache':
     while True:
@@ -104,28 +105,17 @@ else:
     logging.info("Starting in INFO mode")
     logging.debug("Starting in DEBUG mode")
 
-    mb_albums  = []
-    amp_albums = []
+    try:
+        missing = find_missing_releases(
+            musicbrainzngs, ampacheConnection, args.MB_collection,
+            limit=_limit, offset=_offset * _limit,
+        )
+    except Exception as e:
+        logging.error("Collection scan failed. No releases removed: %s", e)
+        sys.exit(1)
 
-    while True:
-        # Collect the releases from MusicBrainz
-        mb_results = musicbrainzngs.get_releases_in_collection(collection=args.MB_collection, limit=_limit, offset=_offset * _limit)['collection']['release-list']
-        logging.info("Grabbed " + str(len(mb_results)) + " albums from MB.")
-        if len(mb_results) == 0 and _progress == musicbrainzngs.get_releases_in_collection(collection=args.MB_collection)['collection']['release-count']: break
-
-        _limit = len(mb_results)
-        _progress += len(mb_results)
-
-        for mb_album in mb_results:
-            if len(ampacheConnection.advanced_search([['mbid_album',4,mb_album['id']]])) == 0:
-                logging.info("Removing release " + str(mb_album['id']) + ".")
-                musicbrainzngs.remove_releases_from_collection(collection=args.MB_collection,releases=[mb_album['id']])
-            else:
-                logging.info("Release " + str(mb_album['id'])  +" found.")
-        
-        if _limit <= 10:
-            logging.info("Reset limit back to 100.")
-            _limit = 100
-        _offset += 1
-        logging.info("  Grabbed " + str(_progress) + " total albums.")
-        logging.info(" Loop number " + str(_offset) + ".")
+    for release_id in missing:
+        logging.info("Removing release %s.", release_id)
+        musicbrainzngs.remove_releases_from_collection(
+            collection=args.MB_collection, releases=[release_id]
+        )
