@@ -177,7 +177,7 @@ def normalize_ampache_song_ratings(amp_conn):
                     normalized_rating = normalize_song_rating(orig_rating)
                     if normalized_rating != orig_rating:
                         logger.info(f"Normalizing song ID {song_id} ('{song.find('title').text if song.find('title') is not None else ''}') rating from {orig_rating} to {normalized_rating}")
-                        amp_conn.rate(object_type='song', object_id=song_id, rating=str(normalized_rating))
+                        amp_conn.rate(object_type='song', object_id=song_id, rating=normalized_rating)
                         # Update the in-memory XML element so subsequent logic reflects the normalized rating
                         rating_elem.text = str(normalized_rating)
                         updated_count += 1
@@ -452,13 +452,13 @@ if args.sync_to == 'Ampache':
                 else:
                     if amp_rating == None:
                         logger.debug('Artist had no rating. Setting rating {} for artist MBID {}'.format(rating,artist))
-                        ampacheConnection.rate(object_id=int(amp_artist[2].attrib['id']), rating=str(rating), object_type='artist')
+                        ampacheConnection.rate(object_id=int(amp_artist[2].attrib['id']), rating=int(rating), object_type='artist')
                     else:
                         if rating == amp_rating.text:
                             logger.debug('Ratings match for artist MBID {}'.format(artist))
                         else:
                             logger.debug('Ampache had rating of {}. Setting rating {} for artist MBID {}'.format(amp_rating.text,rating,artist))
-                            amp_rated = ampacheConnection.rate(object_id=int(amp_artist[2].attrib['id']), rating=str(rating), object_type='artist')
+                            amp_rated = ampacheConnection.rate(object_id=int(amp_artist[2].attrib['id']), rating=int(rating), object_type='artist')
                             # todo: check amp_rated for error
 elif args.sync_to == 'Kodi':
     # Kodi does not currently support artist ratings.
@@ -513,7 +513,7 @@ if args.sync_to == 'Ampache':
                         else:
                             if amp_rating.text is None:
                                 logger.debug('album had no rating. Setting rating {} for album MBID {}'.format(rating,__album))
-                                amp_rated = ampacheConnection.rate(object_id=int(amp_album[2].attrib['id']), rating=str(rating), object_type='album')
+                                amp_rated = ampacheConnection.rate(object_id=int(amp_album[2].attrib['id']), rating=int(rating), object_type='album')
                                 _album_rated = True
                                 # todo: check amp_rated for error
                             else:
@@ -522,7 +522,7 @@ if args.sync_to == 'Ampache':
                                     _album_rated = True
                                 else:
                                     logger.debug('Ampache had rating of {}. Setting rating {} for album MBID {}'.format(amp_rating.text,rating,__album))
-                                    amp_rated = ampacheConnection.rate(object_id=int(amp_album[2].attrib['id']), rating=str(rating), object_type='album')
+                                    amp_rated = ampacheConnection.rate(object_id=int(amp_album[2].attrib['id']), rating=int(rating), object_type='album')
                                     _album_rated = True
                                     # todo: check amp_rated for error
             if not _album_rated:
@@ -611,13 +611,13 @@ if args.sync_to == 'Ampache':
                         else:
                             if amp_rating == None:
                                 logger.debug('song had no rating. Setting rating {} for song MBID {}'.format(rating,song))
-                                ampacheConnection.rate(object_id=int(song_to.attrib['id']), rating=str(rating), object_type='song')
+                                ampacheConnection.rate(object_id=int(song_to.attrib['id']), rating=int(rating), object_type='song')
                             else:
                                 if rating == amp_rating.text:
                                     logger.debug('Ratings match for song MBID {}'.format(song))
                                 else:
                                     logger.debug('Ampache had rating of {}. Setting rating {} for song MBID {}'.format(amp_rating.text,rating,song))
-                                    if int(ampacheConnection.rate(object_id=int(song_to.attrib['id']), rating=str(rating), object_type='song')[0].attrib['code']) != 1:
+                                    if int(ampacheConnection.rate(object_id=int(song_to.attrib['id']), rating=int(rating), object_type='song')[0].attrib['code']) != 1:
                                         logger.error('Broke at song MBID {}'.format(song))
                                         break
 elif args.sync_to == 'MusicBrainz':
